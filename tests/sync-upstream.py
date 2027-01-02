@@ -112,7 +112,7 @@ class PolicyAndRewriteTests(unittest.TestCase):
             pb.write_text(pinned)
             subprocess.run(["git", "-C", str(repo), "commit", "-qam", "pin 1.1.0"], check=True)
             merged = subprocess.run(
-                ["git", "-C", str(repo), "merge", "--no-edit", "pr"],
+                ["git", "-C", str(repo), "merge", "--no-edit", "--no-ff", "pr"],
                 capture_output=True, text=True,
             )
             self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
