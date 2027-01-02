@@ -1015,7 +1015,12 @@ def sync(package, fetch, min_age=0, check=False):
     # Fractional styles reset to 1 as documented, and fast-ring shadowed
     # recipes follow the upstream release instead.
     cur_rel = scalar(before, "pkgrel")
-    if follows_upstream_release(package) or not re.fullmatch(r"[0-9]+", cur_rel or ""):
+    # Fast-ring shadowed recipes follow the upstream release and reset;
+    # unshadowed fast recipes (e.g. 1password) keep their offset like any
+    # other recipe.
+    shadowed_names = _shadowed_package_set(package)
+    is_shadowed = bool(shadowed_names & ({package.name} | set(before.get("pkgname") or [])))
+    if (follows_upstream_release(package) and is_shadowed) or not re.fullmatch(r"[0-9]+", cur_rel or ""):
         preserved_rel = "1"
     else:
         preserved_rel = str(1 + (int(cur_rel) - 1))
