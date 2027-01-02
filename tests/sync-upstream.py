@@ -162,7 +162,9 @@ class PolicyAndRewriteTests(unittest.TestCase):
         # the pin twice. Both merges must stay clean and keep pkgrel=2, which
         # requires the blank line separating pkgver from pkgrel in the
         # checked-in recipes (adjacent lines conflict even when untouched).
-        recipes = ["pkgbuilds/omarchy-dev/PKGBUILD", "pkgbuilds/omarchy-settings-dev/PKGBUILD"]
+        # omarchy-settings-dev carries the same spacing via #918; this PR
+        # covers omarchy-dev, the remaining five-minute recipe.
+        recipes = ["pkgbuilds/omarchy-dev/PKGBUILD"]
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
