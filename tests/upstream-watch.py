@@ -76,7 +76,9 @@ package() { touch SHOULD-NOT-RUN; }
 
     def test_updates_both_arches_without_running_build_functions(self):
         result = self.sync_release(self.release())
-        self.assertEqual(result["after"], "0:2.0-3")
+        # The fixture recipe carries fractional pkgrel=3.1, which resets to 1
+        # on a version bump (only integer offsets are preserved).
+        self.assertEqual(result["after"], "0:2.0-1")
         recipe = w.read_recipe(self.recipe)
         for arch, upstream in [("x86_64", "x64"), ("aarch64", "arm64")]:
             file = self.fake_file(f"https://example.test/tool-2.0-{upstream}")
@@ -644,7 +646,7 @@ sha256sums_aarch64=('old-runtime')
                           'version': '{version}.1.{hash}', 'sequence': True})
         self.recipe.write_text(self.recipe.read_text().replace('pkgver=1.0', 'pkgver=2026.09.14.1.ffff'))
         release = w.candidate({'version': '{version}.1.{hash}'}, {'version': '2026.09.14', 'hash': 'aaaa'})
-        self.assertEqual(self.sync_release(release)['after'], '0:2026.09.14.2.aaaa-3')
+        self.assertEqual(self.sync_release(release)['after'], '0:2026.09.14.2.aaaa-1')
         self.assertEqual(self.sync_release(release)['status'], 'skipped')
 
     def test_existing_signed_metadata_skips_are_retained(self):
