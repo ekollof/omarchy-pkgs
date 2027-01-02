@@ -11,6 +11,7 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import re
 import os
 import stat
 import subprocess
@@ -158,13 +159,28 @@ class PolicyAndRewriteTests(unittest.TestCase):
 
     def test_two_successive_pins_merge_with_branch_pkgrel_bump(self):
         # Replay the recurring conflict on the real five-minute recipe
-        # headers: a PR branch bumps only pkgrel to 2 while master advances
-        # the pin twice. Both merges must stay clean and keep pkgrel=2, which
-        # requires the blank line separating pkgver from pkgrel in the
-        # checked-in recipes (adjacent lines conflict even when untouched).
-        # omarchy-settings-dev carries the same spacing via #918; this PR
-        # covers omarchy-dev, the remaining five-minute recipe.
+        # headers: a PR branch bumps only pkgrel while master advances the
+        # pin twice. Both merges into the rebuild branch must stay clean and
+        # keep the bump, which requires the blank line separating pkgver
+        # from pkgrel in the checked-in recipes (adjacent lines conflict
+        # even when untouched). The settings pair carries the same spacing
+        # via #918; this PR covers omarchy-dev, the remaining five-minute
+        # recipe. Headers are found by name and pkgrel is normalized to 1
+        # first, so the test works whatever the checked-in pkgrel is.
         recipes = ["pkgbuilds/omarchy-dev/PKGBUILD"]
+        pins = ["4.6.0.r10255.gaaaaaaa", "4.6.0.r10257.gbbbbbbb"]
+
+        def scalar_line(text, name):
+            match = re.search(rf"^{name}=(.*)$", text, re.M)
+            self.assertIsNotNone(match, f"{name} not found in fixture header")
+            return match.group(1)
+
+        def replace_scalar(text, name, value):
+            new, count = re.subn(rf"^{name}=.*$", f"{name}={value}", text, count=1, flags=re.M)
+            self.assertEqual(count, 1, f"{name} not found in fixture header")
+            self.assertNotEqual(new, text, f"{name} change did not modify the fixture")
+            return new
+
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
@@ -179,6 +195,8 @@ class PolicyAndRewriteTests(unittest.TestCase):
                     if line.startswith("pkgrel="):
                         break
                 head = "\n".join(keep) + "\n"
+                scalar_line(head, "pkgver")
+                head = replace_scalar(head, "pkgrel", "1") if scalar_line(head, "pkgrel") != "1" else head
                 headers[rel] = head
                 dest = repo / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -187,23 +205,28 @@ class PolicyAndRewriteTests(unittest.TestCase):
             subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
             subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "pr"], check=True)
             for rel, head in headers.items():
-                (repo / rel).write_text(head.replace("pkgrel=1", "pkgrel=2"))
+                (repo / rel).write_text(replace_scalar(head, "pkgrel", "2"))
             subprocess.run(["git", "-C", str(repo), "commit", "-qam", "bump pkgrel"], check=True)
             subprocess.run(["git", "-C", str(repo), "checkout", "-q", "main"], check=True)
-            for version in ["4.6.0.r10255.gaaaaaaa", "4.6.0.r10257.gbbbbbbb"]:
-                for rel, head in headers.items():
-                    old = head.splitlines()[2].split("=", 1)[1]
-                    (repo / rel).write_text(head.replace(old, version))
+            pin_tips = []
+            for version in pins:
+                for rel in recipes:
+                    path = repo / rel
+                    path.write_text(replace_scalar(path.read_text(), "pkgver", version))
                 subprocess.run(["git", "-C", str(repo), "commit", "-qam", f"pin {version}"], check=True)
-            merged = subprocess.run(
-                ["git", "-C", str(repo), "merge", "--no-edit", "pr"],
-                capture_output=True, text=True,
-            )
-            self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
-            for rel in recipes:
-                text = (repo / rel).read_text()
-                self.assertIn("pkgver=4.6.0.r10257.gbbbbbbb", text)
-                self.assertIn("pkgrel=2", text)
+                pin_tips.append(subprocess.check_output(
+                    ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip())
+            subprocess.run(["git", "-C", str(repo), "checkout", "-q", "pr"], check=True)
+            for version, tip in zip(pins, pin_tips):
+                merged = subprocess.run(
+                    ["git", "-C", str(repo), "merge", "--no-edit", tip],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
+                for rel in recipes:
+                    text = (repo / rel).read_text()
+                    self.assertEqual(scalar_line(text, "pkgver"), version)
+                    self.assertEqual(scalar_line(text, "pkgrel"), "2")
 
 
 class OrchestrationTests(unittest.TestCase):
