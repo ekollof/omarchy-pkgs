@@ -48,10 +48,12 @@ advance that variable, and the downstream pkgrel increments instead of resetting
 Cursor CLI uses `sequence` to preserve its date/counter/hash version convention
 when the vendor publishes a second hash on the same day. A new pkgver carries
 any local integer pkgrel offset forward (a merged rebuild bump at `pkgrel=2`
-stays at 2) instead of resetting to 1 — except for shadowed packages in
-`release/shadowed-packages.txt`, whose pkgrel is lifted strictly above any
-official Arch / Arch Linux ARM build at the same `epoch:pkgver`, failing closed
-if official repos already carry a newer `epoch:pkgver` — and the complete
+stays at 2) instead of resetting to 1 — except for fast-ring shadowed recipes,
+which follow the upstream release and reset to 1, and most other shadowed
+packages in `release/shadowed-packages.txt`, whose pkgrel is lifted strictly
+above any
+official Arch / Arch Linux ARM build at the same `epoch:pkgver`; see
+[Shadowed packages](#shadowed-packages) — and the complete
 epoch:pkgver-pkgrel must still increase.
 
 GitHub releases always exclude drafts, exclude prereleases unless
@@ -60,6 +62,13 @@ when page 1 yields no eligible
 match (keeping normal repositories at one API call while protecting monorepos).
 Existing `min_release_age` policies apply: a feed without a verifiable publication
 time cannot bypass a configured hold.
+
+### Shadowed packages
+
+A recipe listed in `release/shadowed-packages.txt` replaces the package Arch or Arch Linux ARM ships under the same name. `bin/check-shadowed` fails when the official build is newer, and the sync refuses an update whose `epoch:pkgver` is behind the official one.
+
+- **Hourly fast-ring recipes** (`"release_ring": "fast"`, `"auto_merge": true`, and an upstream watch or hook) follow the upstream release. Only `epoch:pkgver` is compared, so an official rebuild of the same release needs no action here, and a new release resets `pkgrel` to 1. Someone who installed the official build of that release keeps it until the next release. When the two `pkgrel` values differ, a channel switch or `omarchy refresh pacman` also moves them to ours. To move them at once when adding such a recipe, set its first `pkgrel` above the official one.
+- **Every other shadowed recipe**, including one held with `"sync": false`, is compared on the full version. The sync lifts its `pkgrel` above the official build of the same `epoch:pkgver`, and a later official rebuild needs a `pkgrel` bump by hand.
 
 ## Branch watches
 
@@ -445,10 +454,13 @@ that has landed for one architecture but not yet the other.
 When the reported version is newer than the checked-in one, `bin/sync-upstream`
 rewrites `pkgver` and those checksum arrays and carries any local integer
 `pkgrel` offset forward (a merged rebuild bump stays bumped) — except
-for shadowed packages listed in `release/shadowed-packages.txt`, where
+for fast-ring shadowed recipes, which follow the upstream release and reset
+to 1, and for other shadowed packages listed in
+`release/shadowed-packages.txt`, where
 `bin/sync-upstream` checks official Arch (`core`/`extra`/`multilib`) and Arch
 Linux ARM (`core`/`extra`/`alarm`/`aur`) databases, lifts `pkgrel` strictly
-above any official build at the same `epoch:pkgver`, and fails closed if
+above any official build at the same `epoch:pkgver` (hourly fast-ring recipes
+keep their own `pkgrel`; see [Shadowed packages](#shadowed-packages)), and fails closed if
 official repos already carry a strictly newer `epoch:pkgver` (including recipes
 rewritten directly by self-writing hooks such as `nvidia-utils`). A hook may
 also report an explicit `"pkgrel"` for a same-`pkgver` rebuild (such as

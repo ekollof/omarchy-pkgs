@@ -676,14 +676,39 @@ def _shadowed_package_set(package_dir):
     return names
 
 
+def follows_upstream_release(package_dir):
+    """Whether a shadowed recipe is compared with official builds on epoch:pkgver alone.
+
+    Fast-ring recipes in the hourly auto_merge group follow upstream releases,
+    so an official rebuild of the same release does not concern them. A held
+    ("sync": false) or untracked recipe keeps the full comparison.
+    bin/check-shadowed asks this same question through the CLI.
+    """
+    meta_dir = package_dir / ".omarchy"
+    meta_path = meta_dir / "package.json"
+    if not meta_path.is_file():
+        return False
+    metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict):
+        return False
+    if metadata.get("release_ring") != "fast" or metadata.get("auto_merge") is not True or metadata.get("sync") is False:
+        return False
+    has_hook = (meta_dir / "upstream.sh").is_file()
+    if "upstream" not in metadata:
+        return has_hook
+    upstream = metadata["upstream"]
+    return not has_hook and isinstance(upstream, dict) and set(upstream) == {"watch"} and isinstance(upstream["watch"], dict)
+
+
 def lift_shadowed_pkgrel(package_dir, before, pkgver, pkgrel, fetch, *, style_pkgrel=None):
     """Keep shadowed packages ahead of official Arch / Arch Linux ARM builds.
 
     Only recipes with an output package listed in release/shadowed-packages.txt
     consult official databases. If official repos already carry the same
     epoch:pkgver at >= candidate pkgrel, lift pkgrel strictly above official
-    (preserving fractional vs integer style). If official repos already carry a
-    strictly newer epoch:pkgver, fail loudly instead of opening a doomed PR.
+    (preserving fractional vs integer style), unless the recipe follows the
+    upstream release. If official repos already carry a strictly newer
+    epoch:pkgver, fail loudly instead of opening a doomed PR.
     """
     shadowed = _shadowed_package_set(package_dir)
     if not shadowed:
@@ -705,6 +730,7 @@ def lift_shadowed_pkgrel(package_dir, before, pkgver, pkgrel, fetch, *, style_pk
 
     style = style_pkgrel if style_pkgrel is not None else scalar(before, "pkgrel", "1")
     candidate_pkgrel = pkgrel
+    keep_pkgrel = follows_upstream_release(package_dir)
     for arch, rec in arch_recipes.items():
         official = official_repo_versions(arch, fetch)
         epoch = scalar(rec, "epoch", "0")
@@ -722,7 +748,7 @@ def lift_shadowed_pkgrel(package_dir, before, pkgver, pkgrel, fetch, *, style_pk
                     f"{arch}/{name} {_format_version(epoch, pkgver, candidate_pkgrel)} is behind official "
                     f"{official_v}; refusing to open a stale shadowed update"
                 )
-            if base_cmp == 0:
+            if base_cmp == 0 and not keep_pkgrel:
                 cand_v = _format_version(epoch, pkgver, candidate_pkgrel)
                 if vercmp(official_v, cand_v) >= 0:
                     candidate_pkgrel = pkgrel_above_official(style, official_v.rsplit("-", 1)[1])
@@ -985,11 +1011,13 @@ def sync(package, fetch, min_age=0, check=False):
             raise ValueError("release metadata changed without a newer version/revision")
     # Keep any local pkgrel offset (a PR's rebuild bump) across version bumps,
     # so a branch carrying one merges cleanly through pin syncs instead of
-    # re-conflicting on the version header every sync.
+    # re-conflicting on the version header every sync. Fast-ring shadowed
+    # recipes follow the upstream release instead and reset to 1.
     cur_rel = scalar(before, "pkgrel")
     rel_match = re.fullmatch(r"([0-9]+)(?:\..*)?", cur_rel or "")
     rel_offset = int(rel_match.group(1)) - 1 if rel_match else 0
-    new_pkgrel = str(1 + rel_offset) if order > 0 else bump_pkgrel(cur_rel)
+    preserved_rel = "1" if follows_upstream_release(package) else str(1 + rel_offset)
+    new_pkgrel = preserved_rel if order > 0 else bump_pkgrel(cur_rel)
     if not check:
         new_pkgrel = lift_shadowed_pkgrel(package, before, release["pkgver"], new_pkgrel, fetch, style_pkgrel=scalar(before, "pkgrel", "1"))
     text = replace_scalar(original, "pkgver", release["pkgver"])
@@ -1050,11 +1078,14 @@ def sync(package, fetch, min_age=0, check=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["sync", "check", "validate"])
+    parser.add_argument("command", choices=["sync", "check", "validate", "follows-upstream"])
     parser.add_argument("package", type=Path)
     parser.add_argument("--min-age", type=int, default=0)
     args = parser.parse_args()
     package = args.package.resolve()
+    if args.command == "follows-upstream":
+        print("yes" if follows_upstream_release(package) else "no")
+        return
     if args.command == "validate":
         validate(json.loads((package / ".omarchy/package.json").read_text())["upstream"]["watch"])
         return
