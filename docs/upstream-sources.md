@@ -46,15 +46,11 @@ For upstreams that rebuild a release, declare a numeric `revision` template and
 its `revision_variable`. With unchanged pkgver, only an increasing revision can
 advance that variable, and the downstream pkgrel increments instead of resetting.
 Cursor CLI uses `sequence` to preserve its date/counter/hash version convention
-when the vendor publishes a second hash on the same day. A new pkgver carries
-any local integer pkgrel offset forward (a merged rebuild bump at `pkgrel=2`
-stays at 2) instead of resetting to 1 — except for fast-ring shadowed recipes,
-which follow the upstream release and reset to 1, and most other shadowed
-packages in `release/shadowed-packages.txt`, whose pkgrel is lifted strictly
-above any
-official Arch / Arch Linux ARM build at the same `epoch:pkgver`; see
-[Shadowed packages](#shadowed-packages) — and the complete
-epoch:pkgver-pkgrel must still increase.
+when the vendor publishes a second hash on the same day. A new pkgver resets
+pkgrel to 1 (except for most shadowed packages in `release/shadowed-packages.txt`,
+whose pkgrel is lifted strictly above any official Arch / Arch Linux ARM build
+at the same `epoch:pkgver`; see [Shadowed packages](#shadowed-packages)), and
+the complete epoch:pkgver-pkgrel must still increase.
 
 GitHub releases always exclude drafts, exclude prereleases unless
 `allow_prerelease` is true, and paginate up to five pages of 100 entries only
@@ -452,11 +448,8 @@ An empty object (`{}`) reports no update, which is how a hook waits out a releas
 that has landed for one architecture but not yet the other.
 
 When the reported version is newer than the checked-in one, `bin/sync-upstream`
-rewrites `pkgver` and those checksum arrays and carries any local integer
-`pkgrel` offset forward (a merged rebuild bump stays bumped) — except
-for fast-ring shadowed recipes, which follow the upstream release and reset
-to 1, and for other shadowed packages listed in
-`release/shadowed-packages.txt`, where
+rewrites `pkgver` and those checksum arrays and resets `pkgrel` to 1 — except
+for shadowed packages listed in `release/shadowed-packages.txt`, where
 `bin/sync-upstream` checks official Arch (`core`/`extra`/`multilib`) and Arch
 Linux ARM (`core`/`extra`/`alarm`/`aur`) databases, lifts `pkgrel` strictly
 above any official build at the same `epoch:pkgver` (hourly fast-ring recipes

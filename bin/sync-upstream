@@ -355,15 +355,7 @@ class SyncRunner:
         if not cur_ver:
             raise SyncError(f"Could not read pkgver from {pkgbuild}")
 
-        # Keep any local integer pkgrel offset (a PR's rebuild bump) across
-        # upstream version bumps, so a branch carrying one merges cleanly
-        # through them instead of re-conflicting on the version header every
-        # sync. Fractional styles reset to 1 as documented, and fast-ring
-        # shadowed recipes follow the upstream release instead.
-        if watch.follows_upstream_release(package_dir) or not re.fullmatch(r"[0-9]+", cur_rel or ""):
-            target_rel = "1"
-        else:
-            target_rel = str(1 + (int(cur_rel) - 1))
+        target_rel = "1"
         if pkgver == cur_ver:
             if not pkgrel:
                 return "skip", f"  Already at {cur_ver}"

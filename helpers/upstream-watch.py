@@ -1009,17 +1009,7 @@ def sync(package, fetch, min_age=0, check=False):
         revision_field = watch.get("revision_variable")
         if revision_field not in changed_variables or vercmp(changed_variables[revision_field], scalar(before, revision_field, "0")) <= 0:
             raise ValueError("release metadata changed without a newer version/revision")
-    # Keep any local integer pkgrel offset (a PR's rebuild bump) across
-    # version bumps, so a branch carrying one merges cleanly through pin
-    # syncs instead of re-conflicting on the version header every sync.
-    # Fractional styles reset to 1 as documented, and fast-ring shadowed
-    # recipes follow the upstream release instead.
-    cur_rel = scalar(before, "pkgrel")
-    if follows_upstream_release(package) or not re.fullmatch(r"[0-9]+", cur_rel or ""):
-        preserved_rel = "1"
-    else:
-        preserved_rel = str(1 + (int(cur_rel) - 1))
-    new_pkgrel = preserved_rel if order > 0 else bump_pkgrel(cur_rel)
+    new_pkgrel = "1" if order > 0 else bump_pkgrel(scalar(before, "pkgrel"))
     if not check:
         new_pkgrel = lift_shadowed_pkgrel(package, before, release["pkgver"], new_pkgrel, fetch, style_pkgrel=scalar(before, "pkgrel", "1"))
     text = replace_scalar(original, "pkgver", release["pkgver"])
