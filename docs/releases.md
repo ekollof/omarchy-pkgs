@@ -235,8 +235,9 @@ bin/omarchy-pkgs self-test               # Version normalization + ordering test
   `v4.0.0-rc.1`, ...) to the attached form and refuses anything it cannot
   normalize. Upstream tags are cut on the quattro branch.
 - `pkgrel` resets to 1 on a version change, except that a local integer offset
-  (a merged rebuild bump, e.g. `pkgrel=2`) is preserved forward by the sync.
-  Bump `pkgrel` by hand only to repackage the same source.
+  (a merged rebuild bump, e.g. `pkgrel=2`) is preserved forward by the sync;
+  fast-ring shadowed recipes reset instead. Bump `pkgrel` by hand only to
+  repackage the same source.
 - `epoch` is never set by tooling. It is sticky forever; adding one is a
   human decision of last resort.
 
