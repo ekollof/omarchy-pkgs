@@ -76,7 +76,7 @@ package() { touch SHOULD-NOT-RUN; }
 
     def test_updates_both_arches_without_running_build_functions(self):
         result = self.sync_release(self.release())
-        self.assertEqual(result["after"], "0:2.0-1")
+        self.assertEqual(result["after"], "0:2.0-3")
         recipe = w.read_recipe(self.recipe)
         for arch, upstream in [("x86_64", "x64"), ("aarch64", "arm64")]:
             file = self.fake_file(f"https://example.test/tool-2.0-{upstream}")
@@ -359,6 +359,20 @@ os.execv(os.environ['REAL_GIT'], ['git', *args])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('Updated: 0', result.stdout)
 
+    def test_branch_sync_preserves_local_pkgrel_offset(self):
+        # A rebuild bump merged onto master (pkgrel=2 in the lockstep pair)
+        # must survive the next branch pin instead of resetting to 1.
+        packages, tip, sync = self.branch_sync_fixture()
+        for package in packages.iterdir():
+            recipe_path = package / 'PKGBUILD'
+            recipe_path.write_text(recipe_path.read_text().replace('pkgrel=1', 'pkgrel=2'))
+        result = sync('--lane', 'auto-merge', 'dev')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for package in packages.iterdir():
+            recipe = w.read_recipe(package / 'PKGBUILD')
+            self.assertEqual(w.scalar(recipe, '_commit'), tip)
+            self.assertEqual(w.scalar(recipe, 'pkgrel'), '2')
+
     def test_branch_sync_rolls_back_when_a_sibling_fails(self):
         packages, tip, sync = self.branch_sync_fixture()
         broken = packages / 'settings-dev/PKGBUILD'
@@ -517,7 +531,7 @@ sha256sums_aarch64=('old-runtime')
         file = lambda url: deb if url.endswith("/app-2.0.deb") else self.fake_file(url)
         self.assertEqual(self.sync_release(self.release("2.0"), file)["status"], "updated")
         recipe = w.read_recipe(self.recipe, "aarch64")
-        self.assertEqual((recipe["pkgver"], recipe["pkgrel"], recipe["_runtimever"]), (["2.0"], ["1"], ["2.2.2"]))
+        self.assertEqual((recipe["pkgver"], recipe["pkgrel"], recipe["_runtimever"]), (["2.0"], ["2"], ["2.2.2"]))
         self.assertEqual(recipe["sha256sums"], [w.hash_file(deb, "sha256")])
         runtime = self.fake_file("https://example.test/runtime-v2.2.2-arm64.zip")
         self.assertEqual(recipe["sha256sums_aarch64"], [w.hash_file(runtime, "sha256")])
@@ -630,7 +644,7 @@ sha256sums_aarch64=('old-runtime')
                           'version': '{version}.1.{hash}', 'sequence': True})
         self.recipe.write_text(self.recipe.read_text().replace('pkgver=1.0', 'pkgver=2026.09.14.1.ffff'))
         release = w.candidate({'version': '{version}.1.{hash}'}, {'version': '2026.09.14', 'hash': 'aaaa'})
-        self.assertEqual(self.sync_release(release)['after'], '0:2026.09.14.2.aaaa-1')
+        self.assertEqual(self.sync_release(release)['after'], '0:2026.09.14.2.aaaa-3')
         self.assertEqual(self.sync_release(release)['status'], 'skipped')
 
     def test_existing_signed_metadata_skips_are_retained(self):

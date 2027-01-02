@@ -234,8 +234,9 @@ bin/omarchy-pkgs self-test               # Version normalization + ordering test
   the pre-release — the tooling normalizes upstream tags (`v4.0.0-rc1`,
   `v4.0.0-rc.1`, ...) to the attached form and refuses anything it cannot
   normalize. Upstream tags are cut on the quattro branch.
-- `pkgrel` resets to 1 on every version change. Bump `pkgrel` by hand only to
-  repackage the same source.
+- `pkgrel` resets to 1 on a version change, except that a local integer offset
+  (a merged rebuild bump, e.g. `pkgrel=2`) is preserved forward by the sync.
+  Bump `pkgrel` by hand only to repackage the same source.
 - `epoch` is never set by tooling. It is sticky forever; adding one is a
   human decision of last resort.
 

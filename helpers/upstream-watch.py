@@ -1009,7 +1009,13 @@ def sync(package, fetch, min_age=0, check=False):
         revision_field = watch.get("revision_variable")
         if revision_field not in changed_variables or vercmp(changed_variables[revision_field], scalar(before, revision_field, "0")) <= 0:
             raise ValueError("release metadata changed without a newer version/revision")
-    new_pkgrel = "1" if order > 0 else bump_pkgrel(scalar(before, "pkgrel"))
+    # Keep any local pkgrel offset (a PR's rebuild bump) across version bumps,
+    # so a branch carrying one merges cleanly through pin syncs instead of
+    # re-conflicting on the version header every sync.
+    cur_rel = scalar(before, "pkgrel")
+    rel_match = re.fullmatch(r"([0-9]+)(?:\..*)?", cur_rel or "")
+    rel_offset = int(rel_match.group(1)) - 1 if rel_match else 0
+    new_pkgrel = str(1 + rel_offset) if order > 0 else bump_pkgrel(cur_rel)
     if not check:
         new_pkgrel = lift_shadowed_pkgrel(package, before, release["pkgver"], new_pkgrel, fetch, style_pkgrel=scalar(before, "pkgrel", "1"))
     text = replace_scalar(original, "pkgver", release["pkgver"])
