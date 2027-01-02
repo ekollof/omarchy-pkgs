@@ -355,6 +355,15 @@ class SyncRunner:
         if not cur_ver:
             raise SyncError(f"Could not read pkgver from {pkgbuild}")
 
+        # Keep any local integer pkgrel offset (a PR's rebuild bump) across
+        # upstream version bumps, so a branch carrying one merges cleanly
+        # through them instead of re-conflicting on the version header every
+        # sync. Fractional styles reset to 1 as documented. Fast-ring
+        # shadowed recipes follow the upstream release and reset;
+        # unshadowed fast recipes (e.g. 1password) keep their offset.
+        # Computed inside the guarded block below, after the already-current
+        # early-outs, so a recipe load failure stays a per-package SyncError
+        # instead of aborting the lane.
         target_rel = "1"
         if pkgver == cur_ver:
             if not pkgrel:
@@ -369,6 +378,13 @@ class SyncRunner:
 
         try:
             before_recipe = watch.read_recipe(pkgbuild, "x86_64")
+            if pkgver != cur_ver:
+                _shadowed = watch._shadowed_package_set(package_dir)
+                _is_shadowed = bool(_shadowed & ({package_dir.name} | set(before_recipe.get("pkgname") or []))) if _shadowed else False
+                if (watch.follows_upstream_release(package_dir) and _is_shadowed) or not re.fullmatch(r"[0-9]+", cur_rel or ""):
+                    target_rel = "1"
+                else:
+                    target_rel = str(1 + (int(cur_rel) - 1))
             target_rel = watch.lift_shadowed_pkgrel(
                 package_dir, before_recipe, pkgver, target_rel, self.fetcher, style_pkgrel=cur_rel or "1"
             )

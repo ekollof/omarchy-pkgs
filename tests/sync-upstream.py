@@ -71,6 +71,70 @@ class PolicyAndRewriteTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_version_bump_preserves_local_pkgrel_offset(self):
+        # A package-side rebuild bump (pkgrel=2) must survive upstream version
+        # bumps, so PR branches carrying one merge cleanly through pin syncs
+        # instead of re-conflicting on the version header.
+        new_sum = "d" * 64
+        opkg = write_pkg(
+            self.root, "offsetpkg",
+            f"pkgver=1.0.0\npkgrel=2\nsha256sums=('{'a' * 64}')\n",
+            {"source": "local", "auto_merge": True, "sync_cadence": "five-minute"},
+            hook=f'#!/bin/bash\nprintf \'{{"pkgver":"1.1.0","sha256sums":{{"any":["{new_sum}"]}}}}\'\n',
+        )
+        runner = su.SyncRunner(self.root, "five-minute", None, {**os.environ, "BYPASS_MIN_RELEASE_AGE": ""})
+        runner.sync_in_lane("offsetpkg")
+        self.assertEqual(runner.failed, 0)
+        self.assertEqual(su.read_pkgbuild_scalar(opkg / "PKGBUILD", "pkgver"), "1.1.0")
+        self.assertEqual(su.read_pkgbuild_scalar(opkg / "PKGBUILD", "pkgrel"), "2")
+
+    def test_pin_on_master_merges_with_branch_pkgrel_bump(self):
+        # Replay the recurring settings-dev conflict: master advances the pin
+        # (pkgver only, pkgrel stays 1) while a PR branch bumps only pkgrel.
+        # The merge must stay clean and keep the branch offset. Adjacent
+        # version/pkgrel lines conflict even untouched, so the recipe header
+        # separates them with a blank line.
+        base = "pkgname=pinpkg\npkgver=1.0.0\n\npkgrel=1\n"
+        bumped = base.replace("pkgrel=1", "pkgrel=2")
+        pinned = base.replace("pkgver=1.0.0", "pkgver=1.1.0")
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            for key, val in [("user.email", "t@t"), ("user.name", "t")]:
+                subprocess.run(["git", "-C", str(repo), "config", key, val], check=True)
+            pb = repo / "PKGBUILD"
+            pb.write_text(base)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
+            subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "pr"], check=True)
+            pb.write_text(bumped)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qam", "bump pkgrel"], check=True)
+            subprocess.run(["git", "-C", str(repo), "checkout", "-q", "main"], check=True)
+            pb.write_text(pinned)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qam", "pin 1.1.0"], check=True)
+            merged = subprocess.run(
+                ["git", "-C", str(repo), "merge", "--no-edit", "--no-ff", "pr"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
+            text = pb.read_text()
+            self.assertIn("pkgver=1.1.0", text)
+            self.assertIn("pkgrel=2", text)
+
+    def test_version_bump_resets_fractional_pkgrel(self):
+        new_sum = "e" * 64
+        fpkg = write_pkg(
+            self.root, "fracpkg",
+            f"pkgver=1.0.0\npkgrel=2.5\nsha256sums=('{'a' * 64}')\n",
+            {"source": "local", "auto_merge": True, "sync_cadence": "five-minute"},
+            hook=f'#!/bin/bash\nprintf \'{{"pkgver":"1.1.0","sha256sums":{{"any":["{new_sum}"]}}}}\'\n',
+        )
+        runner = su.SyncRunner(self.root, "five-minute", None, {**os.environ, "BYPASS_MIN_RELEASE_AGE": ""})
+        runner.sync_in_lane("fracpkg")
+        self.assertEqual(runner.failed, 0)
+        self.assertEqual(su.read_pkgbuild_scalar(fpkg / "PKGBUILD", "pkgver"), "1.1.0")
+        self.assertEqual(su.read_pkgbuild_scalar(fpkg / "PKGBUILD", "pkgrel"), "1")
+
     def test_quarantine_duration_and_manifest_validation(self):
         self.assertEqual(su.release_age_status({"pkgver": "1.9.0", "published_at": self.old2d}, 86400, now=self.now), 0)
         self.assertEqual(su.release_age_status({"pkgver": "2.0.0", "published_at": self.young}, 86400, now=self.now), 1)
@@ -227,6 +291,7 @@ class PolicyAndRewriteTests(unittest.TestCase):
                     text = (repo / rel).read_text()
                     self.assertEqual(scalar_line(text, "pkgver"), version)
                     self.assertEqual(scalar_line(text, "pkgrel"), "2")
+
 
 
 class OrchestrationTests(unittest.TestCase):
